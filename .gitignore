@@ -19,3 +19,4 @@ __pycache__/
 *.pyc
 .env
 验证报告/
+logs/
