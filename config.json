@@ -1,0 +1,8 @@
+{
+  "debug_mode": false,
+  "deterministic": true,
+  "detailed_report_dir": "./验证报告",
+  "log_level": "INFO",
+  "intermediate_values_enabled": false,
+  "large_field_skip": ["matrix_A"]
+}
