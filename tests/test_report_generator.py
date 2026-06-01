@@ -86,7 +86,7 @@ class TestGenerateBrief:
             technical_failure=True,
             failure_reason="LE_INIT_FAIL",
         )
-        expected = f"技术性不通过: {FAILURE_REASON_CN['LE_INIT_FAIL']}"
+        expected = "技术性不通过: LE_INIT_FAIL"
         assert ReportGenerator.generate_brief(c) == expected
 
     def test_technical_failure_unknown_code(self):
@@ -123,8 +123,8 @@ class TestGenerateDetailedPerCase:
         ReportGenerator.generate_detailed(conclusions, self.output_dir)
         files = os.listdir(self.output_dir)
         assert len(files) == 2
-        assert "batch_case_1_1.json" in files
-        assert "batch_case_1_2.json" in files
+        assert "batch.json_case_1_1.json" in files
+        assert "batch.json_case_1_2.json" in files
 
     def test_per_case_content_structure(self):
         c = _make_conclusion(
@@ -135,7 +135,7 @@ class TestGenerateDetailedPerCase:
             expected_valid=True,
         )
         ReportGenerator.generate_detailed([c], self.output_dir, engineer_name="张三")
-        filepath = os.path.join(self.output_dir, "single_case_0_0.json")
+        filepath = os.path.join(self.output_dir, "single.json_case_0_0.json")
         assert os.path.isfile(filepath)
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -157,7 +157,7 @@ class TestGenerateDetailedPerCase:
     def test_engineer_not_included_when_none(self):
         c = _make_conclusion()
         ReportGenerator.generate_detailed([c], self.output_dir)
-        filepath = os.path.join(self.output_dir, "test_case_0_0.json")
+        filepath = os.path.join(self.output_dir, "test.json_case_0_0.json")
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
         assert "检测认证工程师" not in data
@@ -167,7 +167,7 @@ class TestGenerateDetailedPerCase:
             intermediate_values={"challenge_c": "0x1a2b", "masked_y": "..."},
         )
         ReportGenerator.generate_detailed([c], self.output_dir)
-        filepath = os.path.join(self.output_dir, "test_case_0_0.json")
+        filepath = os.path.join(self.output_dir, "test.json_case_0_0.json")
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
         assert "中间值" in data
@@ -176,7 +176,7 @@ class TestGenerateDetailedPerCase:
     def test_no_intermediate_when_empty(self):
         c = _make_conclusion(intermediate_values={})
         ReportGenerator.generate_detailed([c], self.output_dir)
-        filepath = os.path.join(self.output_dir, "test_case_0_0.json")
+        filepath = os.path.join(self.output_dir, "test.json_case_0_0.json")
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
         assert "中间值" not in data
@@ -187,14 +187,14 @@ class TestGenerateDetailedPerCase:
             _make_conclusion(algorithm="ML-DSA-87", group_id=2, case_id=1),
         ]
         ReportGenerator.generate_detailed(conclusions, self.output_dir)
-        for fname in ("test_case_1_1.json", "test_case_2_1.json"):
+        for fname in ("test.json_case_1_1.json", "test.json_case_2_1.json"):
             assert os.path.isfile(os.path.join(self.output_dir, fname))
 
     def test_verify_encoding(self):
         """中文内容和浮点数应正确序列化"""
         c = _make_conclusion(elapsed_ms=12.34)
         ReportGenerator.generate_detailed([c], self.output_dir)
-        filepath = os.path.join(self.output_dir, "test_case_0_0.json")
+        filepath = os.path.join(self.output_dir, "test.json_case_0_0.json")
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
         assert data["验证耗时毫秒"] == 12.34

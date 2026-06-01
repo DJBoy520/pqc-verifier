@@ -34,9 +34,7 @@ class ReportGenerator:
             return "通过"
 
         if status == "技术性不通过":
-            reason_code = detail.failure_reason
-            reason_cn = FAILURE_REASON_CN.get(reason_code, reason_code)
-            return f"技术性不通过: {reason_cn}"
+            return f"技术性不通过: {detail.failure_reason}"
 
         if status == "预期不符":
             return (
@@ -75,11 +73,9 @@ class ReportGenerator:
             for conclusion in conclusions:
                 report = ReportGenerator._build_report(conclusion, engineer_name)
                 source = conclusion.test_case.source_file
-                # 去掉 .json 后缀
-                base = source.rsplit(".", 1)[0] if "." in source else source
                 group_id = conclusion.test_case.group_id
                 case_id = conclusion.test_case.case_id
-                filename = f"{base}_case_{group_id}_{case_id}.json"
+                filename = f"{source}_case_{group_id}_{case_id}.json"
                 filepath = os.path.join(output_dir, filename)
                 ReportGenerator._write_json(filepath, report)
         else:

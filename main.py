@@ -6,8 +6,9 @@
 """
 
 import argparse
+import os
 import sys
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from src.parser.input_parser import InputParser
 from src.adapter.factory import AdapterFactory
@@ -48,9 +49,58 @@ def process_single_file(
     engine: VerificationEngine,
     reporter: ReportGenerator,
     logger,
-) -> None:
-    """处理单个 JSON 文件"""
-    raise NotImplementedError
+) -> Tuple[List[FinalConclusion], int]:
+    """
+    处理单个 JSON 文件。
+
+    Args:
+        file_path: JSON 文件路径。
+        engineer_name: 检测认证工程师姓名（可选）。
+        config: 配置实例。
+        engine: 验证引擎实例。
+        reporter: 报告生成器实例。
+        logger: 日志记录器。
+
+    Returns:
+        Tuple[List[FinalConclusion], int]: (结论列表, 解析到的用例数)
+    """
+    logger.info(f"正在处理文件: {file_path}")
+
+    try:
+        test_cases = InputParser.parse_file(file_path)
+    except ParseError as e:
+        logger.error(f"文件解析失败: {file_path} - {e}")
+        print(f"  文件解析失败: {e}", file=sys.stderr)
+        return [], 0
+
+    if not test_cases:
+        logger.warning(f"文件中没有有效的测试用例: {file_path}")
+        print(f"  警告: 文件中没有有效的测试用例")
+        return [], 0
+
+    conclusions: List[FinalConclusion] = []
+    file_engineer = engineer_name
+
+    for i, tc in enumerate(test_cases):
+        # 用例级 engineer 优先于命令行参数
+        effective_engineer = tc.engineer_name or file_engineer
+
+        try:
+            conclusion = engine.run(tc, debug=config.debug_mode)
+        except Exception as e:
+            logger.error(f"验证异常 (文件 {tc.source_file}, "
+                         f"组 {tc.group_id}, 用例 {tc.case_id}): {e}")
+            print(f"  验证异常: {e}")
+            continue
+
+        conclusions.append(conclusion)
+
+        # 打印简要结果
+        brief = reporter.generate_brief(conclusion)
+        prefix = f"  [{i + 1}/{len(test_cases)}]"
+        print(f"{prefix} {brief}")
+
+    return conclusions, len(test_cases)
 
 
 def process_folder(
@@ -60,9 +110,76 @@ def process_folder(
     engine: VerificationEngine,
     reporter: ReportGenerator,
     logger,
-) -> None:
-    """处理文件夹下所有 .json 文件"""
-    raise NotImplementedError
+) -> Tuple[List[FinalConclusion], int]:
+    """
+    处理文件夹下所有 .json 文件。
+
+    Args:
+        folder_path: 文件夹路径。
+        engineer_name: 检测认证工程师姓名（可选）。
+        config: 配置实例。
+        engine: 验证引擎实例。
+        reporter: 报告生成器实例。
+        logger: 日志记录器。
+
+    Returns:
+        Tuple[List[FinalConclusion], int]: (所有结论列表, 处理的文件数)
+    """
+    if not os.path.isdir(folder_path):
+        logger.error(f"文件夹不存在: {folder_path}")
+        print(f"  文件夹不存在: {folder_path}", file=sys.stderr)
+        return [], 0
+
+    # 收集所有 .json 文件（非递归，按文件名排序）
+    json_files = sorted(
+        f for f in os.listdir(folder_path)
+        if f.lower().endswith(".json") and os.path.isfile(
+            os.path.join(folder_path, f),
+        )
+    )
+
+    if not json_files:
+        print(f"  指定文件夹中没有 .json 文件")
+        return [], 0
+
+    logger.info(f"在文件夹中发现 {len(json_files)} 个 .json 文件: {folder_path}")
+
+    all_conclusions: List[FinalConclusion] = []
+    total_files = 0
+
+    for filename in json_files:
+        file_path = os.path.join(folder_path, filename)
+        logger.info(f"处理文件 ({total_files + 1}/{len(json_files)}): {filename}")
+
+        conclusions, case_count = process_single_file(
+            file_path, engineer_name, config, engine, reporter, logger,
+        )
+        all_conclusions.extend(conclusions)
+        total_files += 1
+
+    return all_conclusions, total_files
+
+
+def print_statistics(conclusions: List[FinalConclusion]) -> None:
+    """打印统计信息"""
+    if not conclusions:
+        return
+
+    total = len(conclusions)
+    passed = sum(1 for c in conclusions if c.final_status == "通过")
+    technical = sum(1 for c in conclusions if c.final_status == "技术性不通过")
+    mismatch = sum(1 for c in conclusions if c.final_status == "预期不符")
+
+    print()
+    print("=" * 40)
+    print(f"验证统计")
+    print("=" * 40)
+    print(f"  总用例数:    {total}")
+    print(f"  通过:        {passed}")
+    print(f"  技术性不通过: {technical}")
+    print(f"  预期不符:    {mismatch}")
+    print(f"  通过率:      {passed / total * 100:.1f}%")
+    print("=" * 40)
 
 
 def main(argv: Optional[List[str]] = None) -> None:
@@ -70,6 +187,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = parse_args(argv)
     config = Config()
 
+    # 加载配置
     if args.config:
         try:
             config.load_config(args.config)
@@ -84,22 +202,52 @@ def main(argv: Optional[List[str]] = None) -> None:
     reporter = ReportGenerator()
     engine = VerificationEngine()
 
+    all_conclusions: List[FinalConclusion] = []
+
     try:
         if args.file:
-            process_single_file(
+            print(f"处理文件: {args.file}")
+            conclusions, _ = process_single_file(
                 args.file, args.engineer, config, engine, reporter, logger,
             )
+            all_conclusions.extend(conclusions)
+
         elif args.dir:
-            process_folder(
+            print(f"处理文件夹: {args.dir}")
+            conclusions, _ = process_folder(
                 args.dir, args.engineer, config, engine, reporter, logger,
             )
+            all_conclusions.extend(conclusions)
+
         else:
             print("请指定 --file 或 --dir")
             sys.exit(1)
+
     except CryptoValidatorError as e:
         logger.error(f"程序执行失败: {e}")
         print(f"错误: {e}", file=sys.stderr)
         sys.exit(1)
+
+    # 生成详细报告
+    if all_conclusions:
+        output_dir = config.detailed_report_dir
+        try:
+            reporter.generate_detailed(
+                all_conclusions,
+                output_dir=output_dir,
+                engineer_name=args.engineer,
+                per_case_file=True,
+            )
+            logger.info(f"详细报告已生成至: {output_dir}")
+            print(f"\n详细报告已生成至: {output_dir}")
+        except Exception as e:
+            logger.error(f"生成详细报告失败: {e}")
+            print(f"  警告: 详细报告生成失败: {e}", file=sys.stderr)
+
+        # 打印统计
+        print_statistics(all_conclusions)
+    else:
+        print("\n没有生成任何验证结论。")
 
 
 if __name__ == "__main__":
