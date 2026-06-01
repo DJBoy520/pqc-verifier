@@ -12,7 +12,6 @@ pip install -r requirements.txt
 
 如果 `liboqs-python` 需要编译原生库，请参考 [liboqs 官方文档](https://github.com/open-quantum-safe/liboqs)。
 
-> `crsyspqc` 为可选依赖，需要商业授权的 `libcrsyspqc.so`；未安装时自动回退到 liboqs。
 
 ## 使用方法
 
@@ -106,14 +105,14 @@ pytest tests/ -v
 | `ML-DSA-44` | 标准模式，NIST Level 2 |
 | `ML-DSA-65` | 标准模式，NIST Level 3 |
 | `ML-DSA-87` | 标准模式，NIST Level 5 |
-| `ML-DSA-44-PREHASH` | 预哈希模式（需 crsyspqc 后端） |
-| `ML-DSA-65-PREHASH` | 预哈希模式（需 crsyspqc 后端） |
-| `ML-DSA-87-PREHASH` | 预哈希模式（需 crsyspqc 后端） |
+| `ML-DSA-44-PREHASH` | 预哈希模式（liboqs 不支持，需其他后端） |
+| `ML-DSA-65-PREHASH` | 预哈希模式（liboqs 不支持，需其他后端） |
+| `ML-DSA-87-PREHASH` | 预哈希模式（liboqs 不支持，需其他后端） |
 
 ## 技术栈
 
 - **Python 3.9+**
-- **liboqs-python**（回退后端）/ **crsyspqc**（优先后端，需商业授权）
+- **liboqs-python**
 - **pytest**（测试）
 
 ## 验证流程

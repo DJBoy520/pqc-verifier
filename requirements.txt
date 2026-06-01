@@ -1,4 +1,3 @@
 liboqs-python>=0.9.0
-crsyspqc>=1.0.0
 pytest
 python-dateutil
