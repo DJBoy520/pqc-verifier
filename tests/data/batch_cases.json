@@ -1,0 +1,56 @@
+{
+  "规范标识": "CCTCC-SIG-VER-V1.0",
+  "规范名称": "抗量子密码签名验证测试数据格式",
+  "生成时间": "2026-06-01T08:00:00Z",
+  "支持的算法": ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87", "ML-DSA-44-PREHASH", "ML-DSA-65-PREHASH", "ML-DSA-87-PREHASH"],
+  "测试组总数": 2,
+  "检测认证工程师": "张三",
+  "测试组": [
+    {
+      "测试组编号": 1,
+      "算法标识": "ML-DSA-65",
+      "算法参数": {
+        "模式": "签名验证",
+        "哈希函数": "SHAKE-256"
+      },
+      "公钥": "cGtleS0yNTYtYnl0ZXMtbG9uZy1kYXRhLWZvci10ZXN0aW5n",
+      "测试用例总数": 2,
+      "测试用例": [
+        {
+          "用例编号": 1,
+          "消息": "48656c6c6f2c20576f726c6421",
+          "签名": "c2lnbmF0dXJlLTEyMy1ieXRlcy1sb25nLWZvci10ZXN0aW5nLXB1cnBvc2Vz",
+          "预期有效": true,
+          "备注": "正常签名"
+        },
+        {
+          "用例编号": 2,
+          "消息": "48656c6c6f2c20576f726c6421",
+          "签名": "dGFtcGVyZWQtc2lnLWZvci10ZXN0LWZhaWx1cmUtb25seQ==",
+          "预期有效": false,
+          "备注": "签名被篡改"
+        }
+      ]
+    },
+    {
+      "测试组编号": 2,
+      "算法标识": "ML-DSA-87",
+      "算法参数": {
+        "模式": "签名验证",
+        "哈希函数": "SHAKE-256"
+      },
+      "公钥": "cGtleS04Ny1ieXRlcy1kYXRhLXNldC1mb3ItdGVzdA==",
+      "测试用例总数": 1,
+      "检测认证工程师": "李四",
+      "测试用例": [
+        {
+          "用例编号": 1,
+          "消息": "0123456789abcdef",
+          "签名": "c2lnLTg3LXRlc3Qtc2lnbmF0dXJlLWZvci12ZXJpZnk=",
+          "预期有效": true,
+          "备注": "预哈希模式测试"
+        }
+      ]
+    }
+  ]
+}

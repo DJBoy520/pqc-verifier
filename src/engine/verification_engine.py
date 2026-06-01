@@ -1,20 +1,7 @@
 """验证引擎模块 - 编排适配器调用、比较结果、生成结论"""
 
-from dataclasses import dataclass
-
-from src.parser.input_parser import TestCase
-from src.adapter.base import VerificationResult
-
-
-@dataclass
-class FinalConclusion:
-    """验证引擎最终结论"""
-    test_case: TestCase
-    actual_valid: bool                          # 实际验证结果
-    expected_valid: bool                        # 预期有效
-    consistency: str                            # "一致" 或 "不一致"
-    final_status: str                           # "通过" | "技术性不通过" | "预期不符"
-    verification_detail: VerificationResult     # 详细的验证结果
+from src.adapter.factory import AdapterFactory
+from src.models import FinalConclusion, TestCase, VerificationResult
 
 
 class VerificationEngine:

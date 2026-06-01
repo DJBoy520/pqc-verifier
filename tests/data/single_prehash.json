@@ -1,0 +1,10 @@
+{
+  "规范标识": "CCTCC-SIG-VER-V1.0",
+  "算法标识": "ML-DSA-65-PREHASH",
+  "公钥": "cHJlaGFzaC1tb2RlLW1sLWRzYS02NQ==",
+  "消息": "0123456789abcdef0123456789abcdef",
+  "签名": "cHJlaGFzaC1zaWduYXR1cmUtZm9yLXByZWhhc2gtdGVzdA==",
+  "预期有效": true,
+  "检测认证工程师": "王五",
+  "备注": "单用例预哈希模式测试"
+}

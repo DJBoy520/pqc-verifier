@@ -2,8 +2,8 @@
 
 from typing import Dict
 
-from src.adapter.base import SignatureAdapter, VerificationResult
-from src.parser.input_parser import TestCase
+from src.adapter.base import SignatureAdapter
+from src.models import TestCase, VerificationResult
 from src.exceptions import LibraryError
 
 

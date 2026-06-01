@@ -1,0 +1,9 @@
+{
+  "规范标识": "CCTCC-SIG-VER-V1.0",
+  "算法标识": "ML-DSA-44",
+  "公钥": "c2luZ2xlLXRlc3QtcGtleS0wMDQ0",
+  "消息": "5468697320697320612074657374206d657373616765",
+  "签名": "c2luZ2xlLXRlc3Qtc2lnLXVzaW5nLW1sLWRzYS00NA==",
+  "预期有效": true,
+  "备注": "单用例测试"
+}

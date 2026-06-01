@@ -1,0 +1,8 @@
+{
+  "规范标识": "CCTCC-SIG-VER-V1.0",
+  "算法标识": "ML-DSA-65",
+  "公钥": "!!!invalid-base64!!!",
+  "消息": "48656c6c6f",
+  "签名": "c29tZS1zaWduYXR1cmU=",
+  "预期有效": true
+}

@@ -1,0 +1,8 @@
+{
+  "规范标识": "CCTCC-SIG-VER-V1.0",
+  "算法标识": "UNSUPPORTED-ALGO-999",
+  "公钥": "c29tZS1rZXk=",
+  "消息": "48656c6c6f",
+  "签名": "c2lnbmF0dXJl",
+  "预期有效": true
+}

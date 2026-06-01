@@ -1,0 +1,8 @@
+{
+  "规范标识": "CCTCC-SIG-VER-V1.0",
+  "算法标识": "ML-DSA-65",
+  "公钥": "c29tZS1rZXk=",
+  "消息": "ZZZZ-not-valid-hex",
+  "签名": "c2lnbmF0dXJl",
+  "预期有效": false
+}

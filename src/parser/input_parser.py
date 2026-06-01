@@ -1,36 +1,30 @@
 """输入解析模块 - 解析 JSON 格式的测试向量文件"""
 
-from typing import List
-from dataclasses import dataclass, field
-from typing import Optional, Dict
-
+import base64
+import json
+import os
+from typing import Dict, List, Optional
 
 from src.exceptions import ParseError
-
-
-@dataclass
-class TestCase:
-    """统一测试用例数据结构"""
-    source_file: str                        # 源文件名
-    group_id: int                           # 测试组编号（批量时有效，单次为0）
-    case_id: int                            # 用例编号（批量时有效，单次为0）
-    algorithm: str                          # 算法标识，如 "ML-DSA-65"
-    mode: str                               # "standard" 或 "prehash"
-    public_key: bytes                       # 公钥（原始二进制）
-    message: bytes                          # 消息（原始二进制）
-    signature: bytes                        # 签名（原始二进制）
-    expected_valid: bool                    # 预期有效标志
-    engineer_name: Optional[str] = None     # 检测认证工程师（可选）
-    metadata: Dict = field(default_factory=dict)  # 其他元数据（如备注）
+from src.models import (
+    ALL_ALGORITHMS,
+    PREHASH_ALGORITHMS,
+    STANDARD_ALGORITHMS,
+    TestCase,
+)
 
 
 class InputParser:
     """JSON 格式测试向量解析器"""
 
-    SUPPORTED_ALGORITHMS = [
-        "ML-DSA-44", "ML-DSA-65", "ML-DSA-87",
-        "ML-DSA-44-PREHASH", "ML-DSA-65-PREHASH", "ML-DSA-87-PREHASH",
-    ]
+    # 必填顶层字段（单用例格式）
+    _SINGLE_REQUIRED = {"规范标识", "算法标识", "公钥"}
+    # 批量格式必填字段
+    _BATCH_REQUIRED = {"规范标识", "支持的算法", "测试组"}
+    # 测试组内必填字段
+    _GROUP_REQUIRED = {"算法标识", "测试用例"}
+    # 单个用例必填字段
+    _CASE_REQUIRED = {"消息", "签名", "预期有效"}
 
     @staticmethod
     def parse_file(file_path: str) -> List[TestCase]:
@@ -46,34 +40,223 @@ class InputParser:
         Raises:
             ParseError: 文件不存在、JSON 错误、字段缺失、编码错误。
         """
-        raise NotImplementedError
+        # 检查文件是否存在
+        if not os.path.isfile(file_path):
+            raise ParseError(f"文件不存在: {file_path}")
 
-    @staticmethod
-    def _parse_batch_format(data: dict, source_file: str) -> List[TestCase]:
-        """解析批量格式（含"测试组"结构）"""
-        raise NotImplementedError
+        # 读取并解析 JSON
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except json.JSONDecodeError as e:
+            raise ParseError(f"JSON 格式错误: {e}")
+        except OSError as e:
+            raise ParseError(f"文件读取失败: {e}")
+
+        if not isinstance(data, dict):
+            raise ParseError("JSON 顶层必须是一个对象")
+
+        source_file = os.path.basename(file_path)
+
+        # 判断格式：有"测试组"字段则为批量格式
+        if "测试组" in data:
+            return InputParser._parse_batch_format(data, source_file)
+        else:
+            return InputParser._parse_single_format(data, source_file)
+
+    # ── 格式识别与解析 ─────────────────────────────────────────
 
     @staticmethod
     def _parse_single_format(data: dict, source_file: str) -> List[TestCase]:
         """解析单次验证格式（无测试组）"""
-        raise NotImplementedError
+        # 检查必填字段
+        missing = InputParser._check_missing(data, InputParser._SINGLE_REQUIRED)
+        if missing:
+            raise ParseError(f"缺少必填字段: {', '.join(sorted(missing))}")
+
+        algorithm = data["算法标识"]
+        InputParser._validate_algorithm(algorithm)
+        mode = InputParser._detect_mode(algorithm)
+        engineer_name = data.get("检测认证工程师")
+
+        public_key = InputParser._decode_public_key(data["公钥"])
+        message = InputParser._decode_message(data.get("消息", ""))
+        signature = InputParser._decode_signature(data.get("签名", ""))
+
+        expected_valid = data.get("预期有效", True)
+
+        # 提取备注等元数据
+        metadata = {}
+        for key in ("备注", "备注信息", "comment", "commentary"):
+            if key in data:
+                metadata[key] = data[key]
+
+        test_case = TestCase(
+            source_file=source_file,
+            group_id=0,
+            case_id=0,
+            algorithm=algorithm,
+            mode=mode,
+            public_key=public_key,
+            message=message,
+            signature=signature,
+            expected_valid=expected_valid,
+            engineer_name=engineer_name,
+            metadata=metadata,
+        )
+        return [test_case]
+
+    @staticmethod
+    def _parse_batch_format(data: dict, source_file: str) -> List[TestCase]:
+        """解析批量格式（含"测试组"结构）"""
+        # 检查必填字段
+        missing = InputParser._check_missing(data, InputParser._BATCH_REQUIRED)
+        if missing:
+            raise ParseError(f"缺少必填字段: {', '.join(sorted(missing))}")
+
+        supported = data["支持的算法"]
+        if not isinstance(supported, list):
+            raise ParseError("「支持的算法」必须是数组")
+
+        groups = data["测试组"]
+        if not isinstance(groups, list):
+            raise ParseError("「测试组」必须是数组")
+
+        results: List[TestCase] = []
+
+        # 全局的检测认证工程师（作为顶层字段）
+        global_engineer = data.get("检测认证工程师")
+
+        for gi, group in enumerate(groups):
+            if not isinstance(group, dict):
+                raise ParseError(f"测试组 #{gi} 必须是对象")
+
+            missing_g = InputParser._check_missing(
+                group, InputParser._GROUP_REQUIRED,
+            )
+            if missing_g:
+                raise ParseError(
+                    f"测试组 #{gi} 缺少必填字段: {', '.join(sorted(missing_g))}",
+                )
+
+            algorithm = group["算法标识"]
+            InputParser._validate_algorithm(algorithm)
+            mode = InputParser._detect_mode(algorithm)
+
+            # 组级公钥（可选，如果用例内没有则使用组级）
+            group_pk_raw = group.get("公钥", "")
+            group_engineer = group.get("检测认证工程师") or global_engineer
+
+            cases = group["测试用例"]
+            if not isinstance(cases, list):
+                raise ParseError(f"测试组 #{gi} 的「测试用例」必须是数组")
+
+            for ci, case in enumerate(cases):
+                if not isinstance(case, dict):
+                    raise ParseError(f"测试组 #{gi} 用例 #{ci} 必须是对象")
+
+                missing_c = InputParser._check_missing(
+                    case, InputParser._CASE_REQUIRED,
+                )
+                if missing_c:
+                    raise ParseError(
+                        f"测试组 #{gi} 用例 #{ci} "
+                        f"缺少必填字段: {', '.join(sorted(missing_c))}",
+                    )
+
+                # 公钥：优先用例级，否则组级
+                pk_raw = case.get("公钥", group_pk_raw)
+                if not pk_raw:
+                    raise ParseError(
+                        f"测试组 #{gi} 用例 #{ci} 缺少公钥",
+                    )
+
+                expected_valid = case["预期有效"]
+                if not isinstance(expected_valid, bool):
+                    raise ParseError(
+                        f"测试组 #{gi} 用例 #{ci} 「预期有效」必须是布尔值",
+                    )
+
+                # 用例级检测认证工程师覆盖
+                case_engineer = (
+                    case.get("检测认证工程师")
+                    or group_engineer
+                )
+
+                # 元数据
+                metadata = {}
+                for key in ("备注",):
+                    if key in case:
+                        metadata[key] = case[key]
+
+                test_case = TestCase(
+                    source_file=source_file,
+                    group_id=group.get("测试组编号", gi + 1),
+                    case_id=case.get("用例编号", ci + 1),
+                    algorithm=algorithm,
+                    mode=mode,
+                    public_key=InputParser._decode_public_key(pk_raw),
+                    message=InputParser._decode_message(case["消息"]),
+                    signature=InputParser._decode_signature(case["签名"]),
+                    expected_valid=expected_valid,
+                    engineer_name=case_engineer,
+                    metadata=metadata,
+                )
+                results.append(test_case)
+
+        return results
+
+    # ── 解码方法 ──────────────────────────────────────────────
 
     @staticmethod
     def _decode_public_key(raw: str) -> bytes:
         """解码公钥（Base64）"""
-        raise NotImplementedError
+        try:
+            return base64.b64decode(raw)
+        except (ValueError, TypeError) as e:
+            raise ParseError(f"公钥 Base64 解码失败: {e}")
 
     @staticmethod
     def _decode_message(raw: str) -> bytes:
         """解码消息（十六进制字符串，无 0x 前缀）"""
-        raise NotImplementedError
+        if not raw:
+            return b""
+        # 去除可能的 0x/0X 前缀
+        hex_str = raw.strip()
+        if hex_str.startswith(("0x", "0X")):
+            hex_str = hex_str[2:]
+        if not hex_str:
+            return b""
+        try:
+            return bytes.fromhex(hex_str)
+        except ValueError as e:
+            raise ParseError(f"消息十六进制解码失败: {e}")
 
     @staticmethod
     def _decode_signature(raw: str) -> bytes:
         """解码签名（Base64）"""
-        raise NotImplementedError
+        if not raw:
+            return b""
+        try:
+            return base64.b64decode(raw)
+        except (ValueError, TypeError) as e:
+            raise ParseError(f"签名 Base64 解码失败: {e}")
+
+    # ── 校验方法 ──────────────────────────────────────────────
 
     @staticmethod
-    def _validate_test_case(data: dict) -> None:
-        """验证单条测试用例数据完整性"""
-        raise NotImplementedError
+    def _validate_algorithm(algorithm: str) -> None:
+        """验证算法标识是否支持"""
+        from src.models import ALL_ALGORITHMS
+        if algorithm not in ALL_ALGORITHMS:
+            raise ParseError(f"不支持的算法标识: {algorithm}")
+
+    @staticmethod
+    def _detect_mode(algorithm: str) -> str:
+        """根据算法标识自动判断模式"""
+        return "prehash" if algorithm.upper().endswith("-PREHASH") else "standard"
+
+    @staticmethod
+    def _check_missing(data: dict, required: set) -> set:
+        """检查必填字段缺失"""
+        return {f for f in required if f not in data}

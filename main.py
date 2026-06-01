@@ -9,9 +9,10 @@ import argparse
 import sys
 from typing import List, Optional
 
-from src.parser.input_parser import InputParser, TestCase
+from src.parser.input_parser import InputParser
 from src.adapter.factory import AdapterFactory
-from src.engine.verification_engine import VerificationEngine, FinalConclusion
+from src.engine.verification_engine import VerificationEngine
+from src.models import FinalConclusion, TestCase
 from src.reporter.report_generator import ReportGenerator
 from src.config.config_manager import Config
 from src.exceptions import CryptoValidatorError, ParseError
