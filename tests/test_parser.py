@@ -282,3 +282,150 @@ class TestBatchGroupStructure:
                 InputParser.parse_file(tmp_path)
         finally:
             os.unlink(tmp_path)
+
+
+class TestParserEdgeCases:
+    """更多边界情况测试"""
+
+    def test_empty_file(self):
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".json", encoding="utf-8", delete=False,
+        ) as f:
+            f.write("")
+            tmp_path = f.name
+        try:
+            with pytest.raises(ParseError, match="JSON.*错误"):
+                InputParser.parse_file(tmp_path)
+        finally:
+            os.unlink(tmp_path)
+
+    def test_empty_json_object(self):
+        """空对象既不是单用例也不是批量格式，应报缺少必填字段"""
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".json", encoding="utf-8", delete=False,
+        ) as f:
+            json.dump({}, f)
+            tmp_path = f.name
+        try:
+            with pytest.raises(ParseError, match="缺少必填字段"):
+                InputParser.parse_file(tmp_path)
+        finally:
+            os.unlink(tmp_path)
+
+    def test_empty_batch_no_groups(self):
+        """批量格式但测试组为空列表"""
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".json", encoding="utf-8", delete=False,
+        ) as f:
+            json.dump({
+                "规范标识": "CCTCC",
+                "支持的算法": ["ML-DSA-65"],
+                "测试组": [],
+            }, f)
+            tmp_path = f.name
+        try:
+            cases = InputParser.parse_file(tmp_path)
+            assert len(cases) == 0
+        finally:
+            os.unlink(tmp_path)
+
+    def test_batch_group_not_dict(self):
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".json", encoding="utf-8", delete=False,
+        ) as f:
+            json.dump({
+                "规范标识": "CCTCC",
+                "支持的算法": ["ML-DSA-65"],
+                "测试组": ["not_a_dict"],
+            }, f)
+            tmp_path = f.name
+        try:
+            with pytest.raises(ParseError, match="必须是对象"):
+                InputParser.parse_file(tmp_path)
+        finally:
+            os.unlink(tmp_path)
+
+    def test_case_not_dict(self):
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".json", encoding="utf-8", delete=False,
+        ) as f:
+            json.dump({
+                "规范标识": "CCTCC",
+                "支持的算法": ["ML-DSA-65"],
+                "测试组": [{
+                    "算法标识": "ML-DSA-65",
+                    "公钥": "dGVzdC1rZXk=",
+                    "测试用例": ["not_a_dict"],
+                }],
+            }, f)
+            tmp_path = f.name
+        try:
+            with pytest.raises(ParseError, match="必须是对象"):
+                InputParser.parse_file(tmp_path)
+        finally:
+            os.unlink(tmp_path)
+
+    def test_long_message(self):
+        """长消息应正常解析"""
+        long_msg = "01" * 10000  # 10000 bytes
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".json", encoding="utf-8", delete=False,
+        ) as f:
+            json.dump({
+                "规范标识": "CCTCC",
+                "算法标识": "ML-DSA-65",
+                "公钥": "dGVzdC1rZXk=",
+                "消息": long_msg,
+                "签名": "dGVzdC1zaWc=",
+                "预期有效": True,
+            }, f)
+            tmp_path = f.name
+        try:
+            cases = InputParser.parse_file(tmp_path)
+            assert len(cases) == 1
+            assert len(cases[0].message) == 10000
+        finally:
+            os.unlink(tmp_path)
+
+    def test_extra_unknown_fields_single(self):
+        """额外的未知字段应被忽略"""
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".json", encoding="utf-8", delete=False,
+        ) as f:
+            json.dump({
+                "规范标识": "CCTCC",
+                "算法标识": "ML-DSA-65",
+                "公钥": "dGVzdC1rZXk=",
+                "消息": "48656c6c6f",
+                "签名": "dGVzdC1zaWc=",
+                "预期有效": True,
+                "额外字段1": "任意值",
+                "额外字段2": 12345,
+            }, f)
+            tmp_path = f.name
+        try:
+            cases = InputParser.parse_file(tmp_path)
+            assert len(cases) == 1
+            assert cases[0].metadata.get("额外字段1") is None  # 不自动收录
+        finally:
+            os.unlink(tmp_path)
+
+    def test_batch_supported_algorithms_not_list(self):
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".json", encoding="utf-8", delete=False,
+        ) as f:
+            json.dump({
+                "规范标识": "CCTCC",
+                "支持的算法": "NOT_A_LIST",
+                "测试组": [{
+                    "算法标识": "ML-DSA-65",
+                    "公钥": "dGVzdC1rZXk=",
+                    "测试用例": [{"消息": "00", "签名": "AA==", "预期有效": True}],
+                }],
+            }, f)
+            tmp_path = f.name
+        try:
+            with pytest.raises(ParseError, match="必须是数组"):
+                InputParser.parse_file(tmp_path)
+        finally:
+            os.unlink(tmp_path)

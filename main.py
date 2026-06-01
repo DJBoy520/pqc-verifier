@@ -79,12 +79,8 @@ def process_single_file(
         return [], 0
 
     conclusions: List[FinalConclusion] = []
-    file_engineer = engineer_name
 
     for i, tc in enumerate(test_cases):
-        # 用例级 engineer 优先于命令行参数
-        effective_engineer = tc.engineer_name or file_engineer
-
         try:
             conclusion = engine.run(tc, debug=config.debug_mode)
         except Exception as e:
