@@ -18,7 +18,7 @@ class InputParser:
     """JSON 格式测试向量解析器"""
 
     # 必填顶层字段（单用例格式）
-    _SINGLE_REQUIRED = {"规范标识", "算法标识", "公钥"}
+    _SINGLE_REQUIRED = {"规范标识", "算法标识", "公钥", "消息", "签名", "预期有效"}
     # 批量格式必填字段
     _BATCH_REQUIRED = {"规范标识", "支持的算法", "测试组"}
     # 测试组内必填字段
@@ -80,10 +80,10 @@ class InputParser:
         engineer_name = data.get("检测认证工程师")
 
         public_key = InputParser._decode_public_key(data["公钥"])
-        message = InputParser._decode_message(data.get("消息", ""))
-        signature = InputParser._decode_signature(data.get("签名", ""))
+        message = InputParser._decode_message(data["消息"])
+        signature = InputParser._decode_signature(data["签名"])
 
-        expected_valid = data.get("预期有效", True)
+        expected_valid = data["预期有效"]
 
         # 提取备注等元数据
         metadata = {}

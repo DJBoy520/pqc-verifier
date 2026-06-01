@@ -33,7 +33,11 @@ class AdapterFactory:
         Raises:
             AlgorithmNotSupportedError: 算法不支持。
         """
-        raise NotImplementedError
+        algo_upper = algorithm.upper()
+        if algo_upper not in cls._adapter_registry:
+            raise AlgorithmNotSupportedError(f"不支持的算法: {algorithm}")
+        adapter_cls = cls._adapter_registry[algo_upper]
+        return adapter_cls(algorithm)
 
     @classmethod
     def register(cls, algorithm: str, adapter_cls: Type[SignatureAdapter]) -> None:
