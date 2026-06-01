@@ -23,8 +23,27 @@ class VerificationEngine:
 
         Returns:
             FinalConclusion: 验证结论。
+
+        Raises:
+            AlgorithmNotSupportedError: 算法不支持。
         """
-        raise NotImplementedError
+        adapter = AdapterFactory.get_adapter(test_case.algorithm)
+        verification_detail = adapter.verify(test_case, debug=debug)
+
+        final_status, consistency = self._determine_status(
+            is_valid=verification_detail.is_valid,
+            expected_valid=test_case.expected_valid,
+            technical_failure=verification_detail.technical_failure,
+        )
+
+        return FinalConclusion(
+            test_case=test_case,
+            actual_valid=verification_detail.is_valid,
+            expected_valid=test_case.expected_valid,
+            consistency=consistency,
+            final_status=final_status,
+            verification_detail=verification_detail,
+        )
 
     @staticmethod
     def _determine_status(
@@ -38,4 +57,10 @@ class VerificationEngine:
         Returns:
             tuple: (final_status, consistency)
         """
-        raise NotImplementedError
+        if technical_failure:
+            return ("技术性不通过", "不一致")
+
+        if is_valid == expected_valid:
+            return ("通过", "一致")
+
+        return ("预期不符", "不一致")
