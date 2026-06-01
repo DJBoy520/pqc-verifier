@@ -84,6 +84,8 @@ class InputParser:
         signature = InputParser._decode_signature(data["签名"])
 
         expected_valid = data["预期有效"]
+        if not isinstance(expected_valid, bool):
+            raise ParseError("「预期有效」必须是布尔值")
 
         # 提取备注等元数据
         metadata = {}
@@ -247,7 +249,6 @@ class InputParser:
     @staticmethod
     def _validate_algorithm(algorithm: str) -> None:
         """验证算法标识是否支持"""
-        from src.models import ALL_ALGORITHMS
         if algorithm not in ALL_ALGORITHMS:
             raise ParseError(f"不支持的算法标识: {algorithm}")
 

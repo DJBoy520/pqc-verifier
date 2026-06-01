@@ -429,3 +429,23 @@ class TestParserEdgeCases:
                 InputParser.parse_file(tmp_path)
         finally:
             os.unlink(tmp_path)
+
+    def test_single_expected_valid_not_bool(self):
+        """单用例格式「预期有效」非布尔值应报错"""
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".json", encoding="utf-8", delete=False,
+        ) as f:
+            json.dump({
+                "规范标识": "CCTCC",
+                "算法标识": "ML-DSA-65",
+                "公钥": "dGVzdC1rZXk=",
+                "消息": "48656c6c6f",
+                "签名": "dGVzdC1zaWc=",
+                "预期有效": "true",
+            }, f)
+            tmp_path = f.name
+        try:
+            with pytest.raises(ParseError, match="布尔值"):
+                InputParser.parse_file(tmp_path)
+        finally:
+            os.unlink(tmp_path)
