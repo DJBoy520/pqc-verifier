@@ -70,22 +70,36 @@ python main.py --dir tests/data --debug --engineer "张三"
 ├── main.py                  # 命令行入口
 ├── config.json              # 默认配置
 ├── requirements.txt         # 依赖
+├── docs/
+│   └── RNG_TOOL.md          # 确定性 RNG 工具文档
+├── util/
+│   └── det_rng/             # 确定性 RNG 工具（C + Python）
+│       ├── det_rng.h        #   C 头文件
+│       ├── det_rng.c        #   C 实现（xorshift256* PRNG）
+│       ├── libdet_rng.so    #   编译产物
+│       └── __init__.py      #   Python 封装（ctypes + 上下文管理器）
 ├── src/
 │   ├── parser/              # 输入解析
 │   │   └── input_parser.py  # JSON → TestCase
 │   ├── adapter/             # 算法适配
 │   │   ├── base.py          # SignatureAdapter 抽象类
-│   │   ├── mldsa.py         # ML-DSA 适配器（双后端）
+│   │   ├── mldsa.py         # ML-DSA 签名验证适配器
+│   │   ├── mldsa_keygen.py  # ML-DSA 密钥生成适配器（集成确定性 RNG）
 │   │   └── factory.py       # 适配器工厂
 │   ├── engine/              # 验证引擎
-│   │   └── verification_engine.py
+│   │   ├── verification_engine.py  # 签名验证引擎
+│   │   └── keygen_engine.py        # 密钥生成验证引擎
 │   ├── reporter/            # 报告生成
 │   │   └── report_generator.py
 │   ├── config/              # 配置与日志
 │   │   └── config_manager.py
 │   ├── exceptions.py        # 自定义异常
 │   └── models.py            # 数据模型
-└── tests/                   # 测试（127 个用例）
+├── tests/                   # 测试（138+ 个用例）
+│   ├── vectors/
+│   │   ├── ...              # 签名验证测试向量
+│   │   └── keygen_valid_cases.json  # 密钥生成测试向量
+│   └── test_det_rng.py      # 确定性 RNG / 密钥生成适配器测试
 ```
 
 ## 运行测试
@@ -94,9 +108,45 @@ python main.py --dir tests/data --debug --engineer "张三"
 # 需要 liboqs-python 和原生 liboqs 库
 LD_LIBRARY_PATH=/path/to/liboqs/lib pytest tests/
 
-# 全部 127 个测试
+# 全部测试（签名验证 + 密钥生成验证）
 pytest tests/ -v
 ```
+
+## 确定性 RNG 工具（密钥生成验证）
+
+项目支持 ML-DSA 的**确定性密钥生成验证**。
+通过 liboqs 的自定义 RNG 接口注入 xorshift256\* PRNG，
+使相同种子产生完全相同密钥对，用于与预期值比对。
+
+详细文档见 [`docs/RNG_TOOL.md`](docs/RNG_TOOL.md)。
+
+### 编译
+
+```bash
+cd util/det_rng
+gcc -shared -fPIC -I/usr/local/include -L/usr/local/lib \
+    det_rng.c -loqs -o libdet_rng.so
+```
+
+### 使用示例
+
+```python
+from util.det_rng import DeterministicRNGContext
+
+seed = bytes.fromhex("cd" * 32)  # 32 字节种子
+
+with DeterministicRNGContext(seed):
+    sig = oqs.Signature("ML-DSA-65")
+    public_key = sig.generate_keypair()  # 由 seed 完全决定
+    sig.free()
+# 退出时自动恢复默认 RNG
+```
+
+### ⚠️ 重要
+
+liboqs 的 RNG 是**全局状态**，使用确定性 RNG 后必须恢复默认 RNG，
+否则同一进程中的其他模块也会受到污染。
+推荐始终使用**上下文管理器**（`with` 语句）自动管理恢复。
 
 ## 支持算法
 

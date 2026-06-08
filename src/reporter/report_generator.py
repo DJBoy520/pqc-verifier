@@ -3,9 +3,13 @@
 import json
 import os
 import time
-from typing import List, Optional
+from typing import List, Optional, Union
 
-from src.models import FAILURE_REASON_CN, FinalConclusion
+from src.models import (
+    FAILURE_REASON_CN,
+    FinalConclusion,
+    KeyGenFinalConclusion,
+)
 
 # 算法库版本（硬编码，后续可从 Config 获取）
 LIBOQS_VERSION = "liboqs 0.9.0"
@@ -17,9 +21,14 @@ class ReportGenerator:
     # ── B 级：简要 ────────────────────────────────────────────
 
     @staticmethod
-    def generate_brief(conclusion: FinalConclusion) -> str:
+    def generate_brief(
+        conclusion: Union[FinalConclusion, KeyGenFinalConclusion],
+    ) -> str:
         """
         生成 B 级（简要）验证结果描述。
+
+        支持签名验证（FinalConclusion）和密钥生成验证（KeyGenFinalConclusion）
+        两种结论类型。
 
         Args:
             conclusion: 验证结论。
@@ -27,6 +36,21 @@ class ReportGenerator:
         Returns:
             str: 简要描述。
         """
+        # ── 密钥生成验证分支 ────────────────────────────────
+        if hasattr(conclusion, "actual_result"):
+            detail = conclusion.actual_result
+            status = conclusion.final_status
+
+            if status == "通过":
+                return "通过"
+            if status == "技术性不通过":
+                return f"技术性不通过: {detail.failure_reason}"
+            if status == "密钥对不匹配":
+                return "密钥对不匹配"
+
+            return f"未知状态: {status}"
+
+        # ── 签名验证分支 ────────────────────────────────────
         detail = conclusion.verification_detail
         status = conclusion.final_status
 
@@ -49,7 +73,7 @@ class ReportGenerator:
 
     @staticmethod
     def generate_detailed(
-        conclusions: List[FinalConclusion],
+        conclusions: List[Union[FinalConclusion, KeyGenFinalConclusion]],
         output_dir: str,
         engineer_name: Optional[str] = None,
         per_case_file: bool = True,
@@ -59,6 +83,8 @@ class ReportGenerator:
 
         若 per_case_file == True，每个用例生成独立 JSON 文件；
         否则生成一个汇总文件 summary_{timestamp}.json。
+
+        支持签名验证和密钥生成验证两种结论。
 
         Args:
             conclusions: 验证结论列表。
@@ -91,11 +117,44 @@ class ReportGenerator:
 
     @staticmethod
     def _build_report(
-        conclusion: FinalConclusion,
+        conclusion: Union[FinalConclusion, KeyGenFinalConclusion],
         engineer_name: Optional[str] = None,
     ) -> dict:
-        """构造单个用例的详细报告字典（4.4 结构）"""
+        """构造单个用例的详细报告字典"""
         tc = conclusion.test_case
+
+        # ── 密钥生成验证分支 ────────────────────────────────
+        if hasattr(conclusion, "actual_result"):
+            detail = conclusion.actual_result
+            reason_code = detail.failure_reason
+            reason_cn = FAILURE_REASON_CN.get(reason_code, reason_code)
+
+            report = {
+                "文件标识": tc.source_file,
+                "测试组编号": tc.group_id,
+                "用例编号": tc.case_id,
+                "验证时间": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "算法库版本": LIBOQS_VERSION,
+                "最终结论": conclusion.final_status,
+                "一致性": conclusion.consistency,
+                "失败原因分类": reason_cn,
+                "具体定位信息": detail.detail_location,
+                "验证耗时毫秒": detail.elapsed_ms,
+                "公钥匹配": detail.pubkey_match,
+                "私钥匹配": detail.privkey_match,
+                "内部一致性": detail.internal_consistent,
+                "自洽性": detail.self_consistent,
+            }
+
+            if engineer_name:
+                report["检测认证工程师"] = engineer_name
+
+            if detail.intermediate_values:
+                report["中间值"] = detail.intermediate_values
+
+            return report
+
+        # ── 签名验证分支 ────────────────────────────────────
         vd = conclusion.verification_detail
         reason_code = vd.failure_reason
         reason_cn = FAILURE_REASON_CN.get(reason_code, reason_code)
@@ -118,7 +177,6 @@ class ReportGenerator:
         if engineer_name:
             report["检测认证工程师"] = engineer_name
 
-        # 调试模式下有中间值才写入
         if vd.intermediate_values:
             report["中间值"] = vd.intermediate_values
 

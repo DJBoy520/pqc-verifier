@@ -48,6 +48,53 @@ class FinalConclusion:
     verification_detail: VerificationResult # 详细的验证结果
 
 
+# ── 4.4 KeyGenTestCase ───────────────────────────────────────
+
+@dataclass
+class KeyGenTestCase:
+    """密钥生成验证测试用例"""
+    source_file: str                        # 源文件名
+    group_id: int                           # 测试组编号（批量时有效，单次为0）
+    case_id: int                            # 用例编号（批量时有效，单次为0）
+    algorithm: str                          # 算法标识，如 "ML-DSA-65"
+    seed: bytes                             # 种子（原始二进制，32字节）
+    expected_public_key: bytes              # 预期公钥（原始二进制）
+    expected_private_key: Optional[bytes] = None   # 预期私钥（原始二进制，可选）
+    verify_private_key: bool = False        # 是否验证私钥
+    test_message: Optional[bytes] = None    # 自洽性测试消息（可选）
+    engineer_name: Optional[str] = None     # 检测认证工程师（可选）
+    metadata: Dict = field(default_factory=dict)  # 其他元数据
+
+
+# ── 4.5 KeyGenResult ─────────────────────────────────────────
+
+@dataclass
+class KeyGenResult:
+    """密钥生成适配器验证结果"""
+    computed_public_key: bytes              # 计算出的公钥
+    computed_private_key: Optional[bytes] = None   # 计算出的私钥（如需验证则包含）
+    pubkey_match: bool = True               # 公钥是否匹配
+    privkey_match: bool = True              # 私钥是否匹配
+    internal_consistent: bool = True        # 内部一致性（私钥导出公钥是否一致）
+    self_consistent: bool = True            # 自洽性（签名验签是否通过）
+    technical_failure: bool = False         # 是否为技术性不通过
+    failure_reason: str = ""                # 失败原因分类代码
+    detail_location: str = ""               # 具体定位信息（如字节偏移）
+    intermediate_values: Dict = field(default_factory=dict)  # 调试模式下的中间值
+    elapsed_ms: float = 0.0                 # 验证耗时（毫秒）
+
+
+# ── 4.6 KeyGenFinalConclusion ────────────────────────────────
+
+@dataclass
+class KeyGenFinalConclusion:
+    """密钥生成验证最终结论"""
+    test_case: KeyGenTestCase
+    actual_result: KeyGenResult
+    final_status: str                       # "通过" | "密钥对不匹配" | "技术性不通过"
+    consistency: str                        # "一致" 或 "不一致"（与预期对比）
+
+
 # ── 失败原因中文映射 ─────────────────────────────────────────
 
 FAILURE_REASON_CN: Dict[str, str] = {
@@ -57,10 +104,13 @@ FAILURE_REASON_CN: Dict[str, str] = {
     "PE_BASE64_DECODE_FAIL": "Base64解码失败",
     "PE_HEX_DECODE_FAIL": "十六进制解码失败",
     "PE_KEY_LENGTH_INVALID": "公钥长度无效",
+    "PE_PRIVKEY_LENGTH_INVALID": "私钥长度无效",
     "PE_SIG_LENGTH_INVALID": "签名长度无效",
     "PE_MESSAGE_TOO_LONG": "消息长度超限",
     "PE_TEST_GROUP_STRUCTURE": "测试组结构不完整",
     "PE_UNKNOWN_ENCODING": "未知的编码格式",
+    "PE_SEED_LENGTH_INVALID": "种子长度无效",
+    "PE_EXPECTED_PRIVKEY_MISSING": "缺少预期私钥但验证私钥为真",
     "US_ALGORITHM": "不支持的算法",
     "US_PARAMETER_SET": "不支持的参数集",
     "US_PREHASH_MODE": "预哈希模式不支持",
@@ -82,6 +132,8 @@ FAILURE_REASON_CN: Dict[str, str] = {
     "VF_HINT_COUNT_MISMATCH": "提示向量数量错误",
     "VF_CHALLENGE_C_INVALID": "挑战哈希c无效",
     "VF_Z_NORM_EXCEEDED": "签名向量z范数超限",
+    "VF_INTERNAL_INCONSISTENCY": "密钥对内部不一致（私钥导出的公钥不匹配）",
+    "VF_SELF_CONSISTENCY_FAIL": "自洽性验证失败（签名验证未通过）",
     "IE_UNEXPECTED_EXCEPTION": "未捕获的内部异常",
     "IE_CONFIG_CORRUPT": "配置文件损坏",
     "IE_FILE_IO": "文件读写失败",

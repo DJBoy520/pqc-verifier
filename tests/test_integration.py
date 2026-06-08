@@ -282,14 +282,16 @@ class TestFullPipelineIntegration:
 
             config = Config()
             logger = config.get_logger("integration_test")
-            engine = VerificationEngine()
+            sig_engine = VerificationEngine()
+            keygen_engine = None  # 签名测试不需要
             reporter = ReportGenerator()
 
             with tempfile.TemporaryDirectory() as report_dir:
                 config.detailed_report_dir = report_dir
 
                 conclusions, file_count = process_folder(
-                    folder, "集成测试", config, engine, reporter, logger,
+                    folder, "集成测试", config,
+                    sig_engine, keygen_engine, reporter, logger,
                 )
 
                 assert file_count == 2

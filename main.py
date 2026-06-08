@@ -6,14 +6,20 @@
 """
 
 import argparse
+import json
 import os
 import sys
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Union
 
 from src.parser.input_parser import InputParser
-from src.adapter.factory import AdapterFactory
+from src.engine.keygen_engine import KeyGenVerificationEngine
 from src.engine.verification_engine import VerificationEngine
-from src.models import FinalConclusion, TestCase
+from src.models import (
+    FinalConclusion,
+    KeyGenFinalConclusion,
+    KeyGenTestCase,
+    TestCase,
+)
 from src.reporter.report_generator import ReportGenerator
 from src.config.config_manager import Config
 from src.exceptions import CryptoValidatorError, ParseError
@@ -46,41 +52,62 @@ def process_single_file(
     file_path: str,
     engineer_name: Optional[str],
     config: Config,
-    engine: VerificationEngine,
+    sig_engine: VerificationEngine,
+    keygen_engine: KeyGenVerificationEngine,
     reporter: ReportGenerator,
     logger,
-) -> Tuple[List[FinalConclusion], int]:
+) -> Tuple[List[Union[FinalConclusion, KeyGenFinalConclusion]], int]:
     """
-    处理单个 JSON 文件。
+    处理单个 JSON 文件，根据文件类型自动选择签名验证或密钥生成验证引擎。
 
     Args:
         file_path: JSON 文件路径。
         engineer_name: 检测认证工程师姓名（可选）。
         config: 配置实例。
-        engine: 验证引擎实例。
+        sig_engine: 签名验证引擎。
+        keygen_engine: 密钥生成验证引擎。
         reporter: 报告生成器实例。
         logger: 日志记录器。
 
     Returns:
-        Tuple[List[FinalConclusion], int]: (结论列表, 解析到的用例数)
+        Tuple[List[Union[FinalConclusion, KeyGenFinalConclusion]], int]:
+            (结论列表, 解析到的用例数)
     """
     logger.info(f"正在处理文件: {file_path}")
 
+    # 先读 JSON 文件检测类型
     try:
-        test_cases = InputParser.parse_file(file_path)
+        with open(file_path, "r", encoding="utf-8") as f:
+            raw_data = json.load(f)
+    except (json.JSONDecodeError, OSError) as e:
+        logger.error(f"文件读取失败: {file_path} - {e}")
+        print(f"  文件读取失败: {e}", file=sys.stderr)
+        return [], 0
+
+    if not isinstance(raw_data, dict):
+        logger.error(f"JSON 顶层必须是一个对象: {file_path}")
+        return [], 0
+
+    file_type = InputParser.detect_file_type(raw_data)
+    is_keygen = file_type == "keygen"
+
+    # 解析测试用例
+    try:
+        raw_cases = InputParser.parse_file(file_path)
     except ParseError as e:
         logger.error(f"文件解析失败: {file_path} - {e}")
         print(f"  文件解析失败: {e}", file=sys.stderr)
         return [], 0
 
-    if not test_cases:
+    if not raw_cases:
         logger.warning(f"文件中没有有效的测试用例: {file_path}")
         print(f"  警告: 文件中没有有效的测试用例")
         return [], 0
 
-    conclusions: List[FinalConclusion] = []
+    conclusions: List[Union[FinalConclusion, KeyGenFinalConclusion]] = []
+    engine = keygen_engine if is_keygen else sig_engine
 
-    for i, tc in enumerate(test_cases):
+    for i, tc in enumerate(raw_cases):
         try:
             conclusion = engine.run(tc, debug=config.debug_mode)
         except Exception as e:
@@ -93,20 +120,21 @@ def process_single_file(
 
         # 打印简要结果
         brief = reporter.generate_brief(conclusion)
-        prefix = f"  [{i + 1}/{len(test_cases)}]"
+        prefix = f"  [{i + 1}/{len(raw_cases)}]"
         print(f"{prefix} {brief}")
 
-    return conclusions, len(test_cases)
+    return conclusions, len(raw_cases)
 
 
 def process_folder(
     folder_path: str,
     engineer_name: Optional[str],
     config: Config,
-    engine: VerificationEngine,
+    sig_engine: VerificationEngine,
+    keygen_engine: KeyGenVerificationEngine,
     reporter: ReportGenerator,
     logger,
-) -> Tuple[List[FinalConclusion], int]:
+) -> Tuple[List[Union[FinalConclusion, KeyGenFinalConclusion]], int]:
     """
     处理文件夹下所有 .json 文件。
 
@@ -114,12 +142,14 @@ def process_folder(
         folder_path: 文件夹路径。
         engineer_name: 检测认证工程师姓名（可选）。
         config: 配置实例。
-        engine: 验证引擎实例。
+        sig_engine: 签名验证引擎。
+        keygen_engine: 密钥生成验证引擎。
         reporter: 报告生成器实例。
         logger: 日志记录器。
 
     Returns:
-        Tuple[List[FinalConclusion], int]: (所有结论列表, 处理的文件数)
+        Tuple[List[Union[FinalConclusion, KeyGenFinalConclusion]], int]:
+            (所有结论列表, 处理的文件数)
     """
     if not os.path.isdir(folder_path):
         logger.error(f"文件夹不存在: {folder_path}")
@@ -140,7 +170,7 @@ def process_folder(
 
     logger.info(f"在文件夹中发现 {len(json_files)} 个 .json 文件: {folder_path}")
 
-    all_conclusions: List[FinalConclusion] = []
+    all_conclusions: List[Union[FinalConclusion, KeyGenFinalConclusion]] = []
     total_files = 0
 
     for filename in json_files:
@@ -148,7 +178,8 @@ def process_folder(
         logger.info(f"处理文件 ({total_files + 1}/{len(json_files)}): {filename}")
 
         conclusions, case_count = process_single_file(
-            file_path, engineer_name, config, engine, reporter, logger,
+            file_path, engineer_name, config,
+            sig_engine, keygen_engine, reporter, logger,
         )
         all_conclusions.extend(conclusions)
         total_files += 1
@@ -156,7 +187,9 @@ def process_folder(
     return all_conclusions, total_files
 
 
-def print_statistics(conclusions: List[FinalConclusion]) -> None:
+def print_statistics(
+    conclusions: List[Union[FinalConclusion, KeyGenFinalConclusion]],
+) -> None:
     """打印统计信息"""
     if not conclusions:
         return
@@ -165,16 +198,19 @@ def print_statistics(conclusions: List[FinalConclusion]) -> None:
     passed = sum(1 for c in conclusions if c.final_status == "通过")
     technical = sum(1 for c in conclusions if c.final_status == "技术性不通过")
     mismatch = sum(1 for c in conclusions if c.final_status == "预期不符")
+    keygen_mismatch = sum(1 for c in conclusions
+                          if c.final_status == "密钥对不匹配")
 
     print()
     print("=" * 40)
     print(f"验证统计")
     print("=" * 40)
-    print(f"  总用例数:    {total}")
-    print(f"  通过:        {passed}")
-    print(f"  技术性不通过: {technical}")
-    print(f"  预期不符:    {mismatch}")
-    print(f"  通过率:      {passed / total * 100:.1f}%")
+    print(f"  总用例数:        {total}")
+    print(f"  通过:            {passed}")
+    print(f"  技术性不通过:    {technical}")
+    print(f"  预期不符:        {mismatch}")
+    print(f"  密钥对不匹配:    {keygen_mismatch}")
+    print(f"  通过率:          {passed / total * 100:.1f}%")
     print("=" * 40)
 
 
@@ -196,22 +232,25 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     logger = config.get_logger("main")
     reporter = ReportGenerator()
-    engine = VerificationEngine()
+    sig_engine = VerificationEngine()
+    keygen_engine = KeyGenVerificationEngine()
 
-    all_conclusions: List[FinalConclusion] = []
+    all_conclusions: List[Union[FinalConclusion, KeyGenFinalConclusion]] = []
 
     try:
         if args.file:
             print(f"处理文件: {args.file}")
             conclusions, _ = process_single_file(
-                args.file, args.engineer, config, engine, reporter, logger,
+                args.file, args.engineer, config,
+                sig_engine, keygen_engine, reporter, logger,
             )
             all_conclusions.extend(conclusions)
 
         elif args.dir:
             print(f"处理文件夹: {args.dir}")
             conclusions, _ = process_folder(
-                args.dir, args.engineer, config, engine, reporter, logger,
+                args.dir, args.engineer, config,
+                sig_engine, keygen_engine, reporter, logger,
             )
             all_conclusions.extend(conclusions)
 

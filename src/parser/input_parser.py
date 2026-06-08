@@ -3,13 +3,12 @@
 import base64
 import json
 import os
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Union
 
 from src.exceptions import ParseError
 from src.models import (
     ALL_ALGORITHMS,
-    PREHASH_ALGORITHMS,
-    STANDARD_ALGORITHMS,
+    KeyGenTestCase,
     TestCase,
 )
 
@@ -27,7 +26,30 @@ class InputParser:
     _CASE_REQUIRED = {"消息", "签名", "预期有效"}
 
     @staticmethod
-    def parse_file(file_path: str) -> List[TestCase]:
+    def detect_file_type(data: dict) -> str:
+        """检测 JSON 文件的测试类型
+
+        通过「规范标识」或「算法」字段判断：
+        - "keygen"  → 密钥生成验证
+        - "signature" → 签名验证（默认）
+
+        Args:
+            data: 解析后的 JSON 数据。
+
+        Returns:
+            str: "keygen" 或 "signature"。
+        """
+        spec_id = data.get("规范标识", "")
+        if isinstance(spec_id, str) and "KEYGEN" in spec_id.upper():
+            return "keygen"
+        if data.get("算法") == "keygen":
+            return "keygen"
+        return "signature"
+
+    @staticmethod
+    def parse_file(
+        file_path: str,
+    ) -> Union[List[TestCase], List[KeyGenTestCase]]:
         """
         解析 JSON 文件，支持单用例和批量格式。
 
@@ -58,11 +80,82 @@ class InputParser:
 
         source_file = os.path.basename(file_path)
 
-        # 判断格式：有"测试组"字段则为批量格式
+        # 根据文件类型分流
+        file_type = InputParser.detect_file_type(data)
+        if file_type == "keygen":
+            return InputParser._parse_keygen_format(data, source_file)
+
+        # 签名验证：判断格式（批量或单用例）
         if "测试组" in data:
             return InputParser._parse_batch_format(data, source_file)
         else:
             return InputParser._parse_single_format(data, source_file)
+
+    # ── 密钥生成解析 ─────────────────────────────────────────
+
+    @staticmethod
+    def _parse_keygen_format(data: dict, source_file: str) -> List[KeyGenTestCase]:
+        """解析密钥生成验证格式的 JSON
+
+        格式参考 tests/vectors/keygen_valid_cases.json：
+        {
+          "规范标识": "CCTCC-KEYGEN-V1.0",
+          "算法": "keygen",
+          "测试用例": [
+            {
+              "算法标识": "ML-DSA-65",
+              "种子": "hex...",
+              "预期公钥": "hex...",
+              "预期私钥": "hex...",
+              "测试消息": "hex..."
+            }
+          ]
+        }
+
+        Args:
+            data: 解析后的 JSON 数据。
+            source_file: 源文件名。
+
+        Returns:
+            List[KeyGenTestCase]: 解析得到的密钥生成测试用例。
+
+        Raises:
+            ParseError: 字段缺失或格式错误。
+        """
+        cases_raw = data.get("测试用例", [])
+        if not isinstance(cases_raw, list):
+            raise ParseError("「测试用例」必须是数组")
+
+        results: List[KeyGenTestCase] = []
+        for ci, case in enumerate(cases_raw):
+            alg = case.get("算法标识", "")
+            if not alg:
+                raise ParseError(f"用例 #{ci} 缺少「算法标识」")
+
+            seed_hex = case.get("种子", "")
+            if not seed_hex:
+                raise ParseError(f"用例 #{ci} 缺少「种子」")
+
+            expected_sk_hex = case.get("预期私钥", "")
+            test_msg_hex = case.get("测试消息", "")
+
+            results.append(KeyGenTestCase(
+                source_file=source_file,
+                group_id=0,
+                case_id=ci + 1,
+                algorithm=alg,
+                seed=bytes.fromhex(seed_hex),
+                expected_public_key=bytes.fromhex(case.get("预期公钥", "")),
+                expected_private_key=(
+                    bytes.fromhex(expected_sk_hex) if expected_sk_hex else None
+                ),
+                verify_private_key=bool(expected_sk_hex),
+                test_message=(
+                    bytes.fromhex(test_msg_hex) if test_msg_hex else None
+                ),
+            ))
+
+        return results
 
     # ── 格式识别与解析 ─────────────────────────────────────────
 
